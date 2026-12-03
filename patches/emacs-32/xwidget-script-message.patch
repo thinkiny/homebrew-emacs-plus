@@ -1,0 +1,53 @@
+diff --git a/src/nsxwidget.m b/src/nsxwidget.m
+index cc3ad65..1703b33 100644
+--- a/src/nsxwidget.m
++++ b/src/nsxwidget.m
+@@ -117,6 +117,7 @@ - (id) initWithFrame:(CGRect)frame
+         @" AppleWebKit/603.3.8 (KHTML, like Gecko)"
+         @" Version/11.0.1 Safari/603.3.8";
+       [scriptor addScriptMessageHandler:self name:@"keyDown"];
++      [scriptor addScriptMessageHandler:self name:@"emacs"];
+       WKUserScript *userScript = [[[WKUserScript alloc]
+                                     initWithSource:xwScript
+                                      injectionTime:
+@@ -379,6 +380,32 @@ + (void) initialize
+ - (void) userContentController:(WKUserContentController *)userContentController
+       didReceiveScriptMessage:(WKScriptMessage *)message
+ {
++  if ([message.name isEqualToString:@"emacs"])
++    {
++      if (self.xw == NULL || !EQ (Fbuffer_live_p (self.xw->buffer), Qt))
++        return;
++
++      /* Strings pass through; arrays and dictionaries are sent as
++         JSON.  Anything over 1 MB is dropped.  */
++      NSString *body = nil;
++      if ([message.body isKindOfClass:NSString.class])
++        body = message.body;
++      else if ([NSJSONSerialization isValidJSONObject:message.body])
++        {
++          NSData *data = [NSJSONSerialization dataWithJSONObject:message.body
++                                                         options:0
++                                                           error:nil];
++          if (data)
++            body = [[[NSString alloc] initWithData:data
++                                          encoding:NSUTF8StringEncoding]
++                     autorelease];
++        }
++      if (body && [body lengthOfBytesUsingEncoding:NSUTF8StringEncoding]
++          <= 1024 * 1024)
++        store_xwidget_event_string (self.xw, "script-message",
++                                    [body UTF8String]);
++      return;
++    }
+   if ([message.body isEqualToString:@"C-g"])
+     {
+       /* Just give up focus, no relay "C-g" to emacs, another "C-g"
+@@ -610,6 +637,7 @@ nsxwidget_kill (struct xwidget *xw)
+         ((XwWebView *) xw->xwWidget).configuration.userContentController;
+       [scriptor removeAllUserScripts];
+       [scriptor removeScriptMessageHandlerForName:@"keyDown"];
++      [scriptor removeScriptMessageHandlerForName:@"emacs"];
+ 
+       if (xw->xv)
+         xw->xv->model = Qnil; /* Make sure related view stale.  */

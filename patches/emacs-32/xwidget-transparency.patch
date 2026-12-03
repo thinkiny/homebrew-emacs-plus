@@ -1,8 +1,8 @@
 diff --git a/src/nsterm.h b/src/nsterm.h
-index 60a0ef0..18d9955 100644
+index 200dc6c..de30fa4 100644
 --- a/src/nsterm.h
 +++ b/src/nsterm.h
-@@ -1259,6 +1259,11 @@ extern void ns_init_events (struct input_event *);
+@@ -1264,6 +1264,11 @@ #define NSAPP_DATA2_RUNFILEDIALOG 11
  extern void ns_finish_events (void);
  
  extern double ns_frame_scale_factor (struct frame *);
@@ -15,10 +15,10 @@ index 60a0ef0..18d9955 100644
  extern frame_parm_handler ns_frame_parm_handlers[];
  
 diff --git a/src/nsterm.m b/src/nsterm.m
-index 50a7011..4449518 100644
+index 47c3197..183b075 100644
 --- a/src/nsterm.m
 +++ b/src/nsterm.m
-@@ -4975,6 +4975,52 @@ Function modeled after x_draw_glyph_string_box ().
+@@ -5181,6 +5181,52 @@ ns_send_appdefined (int value)
      }
  }
  
@@ -72,10 +72,10 @@ index 50a7011..4449518 100644
  static void
  check_native_fs (void)
 diff --git a/src/nsxwidget.m b/src/nsxwidget.m
-index dd9ec28..2292440 100644
+index dd9ec28..5a2bf6a 100644
 --- a/src/nsxwidget.m
 +++ b/src/nsxwidget.m
-@@ -29,6 +29,12 @@
+@@ -29,6 +29,12 @@ Copyright (C) 2019-2026 Free Software Foundation, Inc.
  
  #import <AppKit/AppKit.h>
  #import <WebKit/WebKit.h>
@@ -88,7 +88,7 @@ index dd9ec28..2292440 100644
  
  /* Thoughts on NS Cocoa xwidget and webkit2:
  
-@@ -77,10 +83,29 @@ - (id) initWithFrame:(CGRect)frame
+@@ -77,10 +83,37 @@ - (id) initWithFrame:(CGRect)frame
    if (!EQ (Fsymbol_value (enablePlugins), Qnil))
      configuration.preferences.plugInsEnabled = YES;
  #endif
@@ -115,10 +115,18 @@ index dd9ec28..2292440 100644
 +        {
 +        }
 +
++      /* Clear the first page before the widget's view is displayed.  */
++      SEL set_under_page_background_color =
++        NSSelectorFromString (@"setUnderPageBackgroundColor:");
++      if ([self respondsToSelector:set_under_page_background_color])
++        ((void (*)(id, SEL, id)) objc_msgSend) (self,
++                                                set_under_page_background_color,
++                                                [NSColor clearColor]);
++
        self.xw = xw;
        self.urlScriptBlocked = [[[NSMutableDictionary alloc] init]
                                  autorelease];
-@@ -106,6 +131,11 @@ - (id) initWithFrame:(CGRect)frame
+@@ -106,6 +139,11 @@ - (id) initWithFrame:(CGRect)frame
  - (void) webView:(WKWebView *)webView
  didFinishNavigation:(WKNavigation *)navigation
  {
@@ -130,7 +138,7 @@ index dd9ec28..2292440 100644
    if (EQ (Fbuffer_live_p (self.xw->buffer), Qt))
      store_xwidget_event_string (self.xw, "load-changed", "load-finished");
  }
-@@ -482,6 +512,13 @@ - (void) userContentController:(WKUserContentController *)userContentController
+@@ -482,6 +520,13 @@ nsxwidget_webkit_execute_script (struct xwidget *xw, const char *script,
  
  @implementation XwWindow
  - (BOOL) isFlipped { return YES; }
@@ -144,7 +152,7 @@ index dd9ec28..2292440 100644
  @end
  
  /* Xwidget model, macOS Cocoa part.  */
-@@ -552,6 +589,13 @@ - (BOOL) isFlipped { return YES; }
+@@ -552,6 +597,13 @@ nsxwidget_get_size (struct xwidget *xw)
  
  @implementation XvWindow : NSView
  - (BOOL) isFlipped { return YES; }
@@ -158,7 +166,7 @@ index dd9ec28..2292440 100644
  @end
  
  void
-@@ -569,6 +613,7 @@ - (BOOL) isFlipped { return YES; }
+@@ -569,6 +621,7 @@ nsxwidget_init_view (struct xwidget_view *xv,
    xv->clip_right = xw->width;
    xv->clip_top = 0;
    xv->clip_bottom = xw->height;
@@ -166,7 +174,7 @@ index dd9ec28..2292440 100644
  
    xv->xvWindow = [[XvWindow alloc]
                     initWithFrame:NSMakeRect (x, y, xw->width, xw->height)];
-@@ -580,6 +625,7 @@ - (BOOL) isFlipped { return YES; }
+@@ -580,6 +633,7 @@ nsxwidget_init_view (struct xwidget_view *xv,
  
    xv->emacswindow = FRAME_NS_VIEW (s->f);
    [xv->emacswindow addSubview:xv->xvWindow];
@@ -174,7 +182,7 @@ index dd9ec28..2292440 100644
  }
  
  void
-@@ -598,15 +644,27 @@ - (BOOL) isFlipped { return YES; }
+@@ -598,15 +652,27 @@ nsxwidget_delete_view (struct xwidget_view *xv)
  void
  nsxwidget_show_view (struct xwidget_view *xv)
  {
@@ -202,7 +210,7 @@ index dd9ec28..2292440 100644
    [xv->xvWindow setFrameOrigin:NSMakePoint(10000, 10000)];
  }
  
-@@ -634,4 +692,118 @@ - (BOOL) isFlipped { return YES; }
+@@ -634,4 +700,118 @@ nsxwidget_move_widget_in_view (struct xwidget_view *xv, int x, int y)
  nsxwidget_set_needsdisplay (struct xwidget_view *xv)
  {
    xv->xvWindow.needsDisplay = YES;
@@ -322,10 +330,10 @@ index dd9ec28..2292440 100644
 +    }
  }
 diff --git a/src/xwidget.c b/src/xwidget.c
-index 0efb346..eb6402d 100644
+index 69d5891..cd5aa6a 100644
 --- a/src/xwidget.c
 +++ b/src/xwidget.c
-@@ -709,8 +709,8 @@ xwidget_from_id (uint32_t id)
+@@ -730,8 +730,8 @@ xwidget_from_id (uint32_t id)
    Lisp_Object key = make_fixnum (id);
    Lisp_Object xwidget = Fgethash (key, id_to_xwidget_map, Qnil);
  
@@ -336,7 +344,7 @@ index 0efb346..eb6402d 100644
  
    return XXWIDGET (xwidget);
  }
-@@ -4060,6 +4060,8 @@ static struct xwidget_view *
+@@ -4081,6 +4081,8 @@ xwidget_view_delete_all_in_window (struct window *w)
  xwidget_view_lookup (struct xwidget *xw, struct window *w)
  {
    Lisp_Object xwidget, window, ret;

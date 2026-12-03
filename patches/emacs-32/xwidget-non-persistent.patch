@@ -1,0 +1,32 @@
+diff --git a/src/nsxwidget.m b/src/nsxwidget.m
+index a386f96..93a418e 100644
+--- a/src/nsxwidget.m
++++ b/src/nsxwidget.m
+@@ -91,6 +91,9 @@ - (id) initWithFrame:(CGRect)frame
+   if (!EQ (Fsymbol_value (enablePlugins), Qnil))
+     configuration.preferences.plugInsEnabled = YES;
+ #endif
++  if (xwidget_webkit_non_persistent)
++    configuration.websiteDataStore = [WKWebsiteDataStore nonPersistentDataStore];
++
+   SEL cfg_set_draws_background = NSSelectorFromString (@"_setDrawsBackground:");
+   if ([configuration respondsToSelector:cfg_set_draws_background])
+     ((void (*)(id, SEL, BOOL)) objc_msgSend) (configuration,
+diff --git a/src/xwidget.c b/src/xwidget.c
+index f4ebb35..37451fb 100644
+--- a/src/xwidget.c
++++ b/src/xwidget.c
+@@ -4032,6 +4032,13 @@ xwidget-webkit requests.
+ If nil, xwidget-webkit uses direct networking.  */);
+   Vxwidget_webkit_proxy = Qnil;
+ 
++  DEFVAR_BOOL ("xwidget-webkit-non-persistent", xwidget_webkit_non_persistent,
++    doc: /* If non-nil, new NS WebKit xwidgets keep no cookies or storage on disk.
++Each widget then starts from a clean slate and forgets everything when it
++is killed.  Only NS WebKit widgets honor this.  Modifications do not take
++effect in existing widgets.  */);
++  xwidget_webkit_non_persistent = false;
++
+   Fprovide (intern ("xwidget-internal"), Qnil);
+ 
+   id_to_xwidget_map = CALLN (Fmake_hash_table, QCtest, Qeq,
