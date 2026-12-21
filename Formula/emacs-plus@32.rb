@@ -100,6 +100,7 @@ class EmacsPlusAT32 < EmacsBase
   local_patch "xwidget-script-message", sha: "26a20aaa77143e5b29056d3f55fdb116bd6a09d5866be6ffe08781b10385a75d"
   local_patch "mac-font-use-typo-metrics", sha: "318395d3869d3479da4593360bcb11a5df08b494b995287074d0d744ec562c17"
   local_patch "aggressive-read-buffering", sha: "8f5350ebc42c61ee05b7c21cad0e55e9bd2c4da49e023b74cc76fdba5595f6a3"
+  local_patch "ns-contextual-composition", sha: "7a06daae2175e1bff253eb987b73044c33717be6283033f599e486ecd1aca816"
 
   #
   # Install
