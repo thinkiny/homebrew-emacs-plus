@@ -1,0 +1,562 @@
+diff --git a/lisp/term/ns-win.el b/lisp/term/ns-win.el
+index 1f6eea64f60..c05080c4038 100644
+--- a/lisp/term/ns-win.el
++++ b/lisp/term/ns-win.el
+@@ -56,6 +56,38 @@ ns
+   "GNUstep/macOS specific features."
+   :group 'environment)
+ 
++(defun ns-liquid-glass--set-recipe-option (symbol value)
++  "Set glass recipe SYMBOL to VALUE for this and future NS frames."
++  (unless (or (null value)
++              (if (eq symbol 'ns-liquid-glass-variant)
++                  (and (fixnump value) (<= 0 value))
++                (stringp value)))
++    (user-error "Invalid %s value: %S" symbol value))
++  (when (and (eq system-type 'darwin)
++             (eq (window-system (selected-frame)) 'ns))
++    (set-frame-parameter (selected-frame) symbol value))
++  (set-default symbol value)
++  (setf (alist-get symbol default-frame-alist) value))
++
++(defcustom ns-liquid-glass-variant nil
++  "Private Liquid Glass variant for the selected and future NS frames.
++A nil value uses the public Clear style.  Private variant IDs depend on
++macOS and may not produce distinct effects."
++  :type '(choice (const :tag "Public Clear style" nil)
++                 (integer :tag "Private variant ID (nonnegative)"))
++  :set #'ns-liquid-glass--set-recipe-option
++  :initialize 'custom-initialize-default
++  :group 'ns)
++
++(defcustom ns-liquid-glass-subvariant nil
++  "Private Liquid Glass subvariant for the selected and future NS frames.
++A nil value removes the private subvariant.  Accepted names depend on macOS."
++  :type '(choice (const :tag "Default" nil)
++                 (string :tag "Private subvariant name"))
++  :set #'ns-liquid-glass--set-recipe-option
++  :initialize 'custom-initialize-default
++  :group 'ns)
++
+ ;;;; Command line argument handling.
+ 
+ (defvar x-invocation-args)
+diff --git a/src/frame.c b/src/frame.c
+index 1c7e05a9422..e8f89333add 100644
+--- a/src/frame.c
++++ b/src/frame.c
+@@ -4161,6 +4161,9 @@ frame_unspecified_color (struct frame *f, Lisp_Object unspec)
+   {"ns-transparent-titlebar",	SYMBOL_INDEX (Qns_transparent_titlebar)},
+   {"ns-background-blur",	SYMBOL_INDEX (Qns_background_blur)},
+   {"ns-alpha-elements",		SYMBOL_INDEX (Qns_alpha_elements)},
++  {"ns-liquid-glass",		SYMBOL_INDEX (Qns_liquid_glass)},
++  {"ns-liquid-glass-variant",	SYMBOL_INDEX (Qns_liquid_glass_variant)},
++  {"ns-liquid-glass-subvariant",	SYMBOL_INDEX (Qns_liquid_glass_subvariant)},
+ #endif
+ 
+   {"display",			SYMBOL_INDEX (Qdisplay)},
+@@ -4241,6 +4244,9 @@ frame_unspecified_color (struct frame *f, Lisp_Object unspec)
+   NS_TRANSPARENT_TITLEBAR,
+   NS_BACKGROUND_BLUR,
+   NS_ALPHA_ELEMENTS,
++  NS_LIQUID_GLASS,
++  NS_LIQUID_GLASS_VARIANT,
++  NS_LIQUID_GLASS_SUBVARIANT,
+ #endif
+   DISPLAY,
+   LEFT,
+@@ -7450,6 +7456,9 @@ syms_of_frame (void)
+   DEFSYM (Qns_transparent_titlebar, "ns-transparent-titlebar");
+   DEFSYM (Qns_background_blur, "ns-background-blur");
+   DEFSYM (Qns_alpha_elements, "ns-alpha-elements");
++  DEFSYM (Qns_liquid_glass, "ns-liquid-glass");
++  DEFSYM (Qns_liquid_glass_variant, "ns-liquid-glass-variant");
++  DEFSYM (Qns_liquid_glass_subvariant, "ns-liquid-glass-subvariant");
+ #endif
+ 
+   DEFSYM (Qalpha, "alpha");
+diff --git a/src/nsfns.m b/src/nsfns.m
+index 9818d7268d6..b6ecabf0602 100644
+--- a/src/nsfns.m
++++ b/src/nsfns.m
+@@ -312,12 +312,13 @@ ns_set_background_color (struct frame *f, Lisp_Object arg, Lisp_Object oldval)
+   FRAME_BACKGROUND_PIXEL (f) = [col unsignedLong];
+   if (view != nil)
+     {
+-      [[view window] setBackgroundColor: [col colorWithAlphaComponent: alpha]];
++      EmacsWindow *ew = (EmacsWindow *) [view window];
++      [ew setBackgroundColor: [col colorWithAlphaComponent: alpha]];
+ 
+-      if (alpha != (EmacsCGFloat) 1.0)
+-          [[view window] setOpaque: NO];
++      if (alpha != (EmacsCGFloat) 1.0 || [ew hasGlassView])
++          [ew setOpaque: NO];
+       else
+-          [[view window] setOpaque: YES];
++          [ew setOpaque: YES];
+ #ifdef NS_IMPL_COCOA
+       ns_update_background_blur (f);
+ #endif
+@@ -366,13 +367,13 @@ ns_set_alpha_background (struct frame *f, Lisp_Object arg, Lisp_Object oldval)
+   f->alpha_background = alpha;
+   if (view != nil)
+     {
+-      [[view window] setBackgroundColor:
+-		     [f->output_data.ns->background_color
+-		       colorWithAlphaComponent: alpha]];
+-      if (alpha != 1.0)
+-	[[view window] setOpaque: NO];
++      EmacsWindow *ew = (EmacsWindow *) [view window];
++      [ew setBackgroundColor: [f->output_data.ns->background_color
++                                colorWithAlphaComponent: alpha]];
++      if (alpha != 1.0 || [ew hasGlassView])
++        [ew setOpaque: NO];
+       else
+-	[[view window] setOpaque: YES];
++        [ew setOpaque: YES];
+     }
+   recompute_basic_faces (f);
+   SET_FRAME_GARBAGED (f);
+@@ -1155,6 +1156,9 @@ ns_icon (struct frame *f, Lisp_Object parms)
+   ns_set_transparent_titlebar,
+   ns_set_background_blur,
+   NULL,
++  ns_set_liquid_glass,
++  ns_set_liquid_glass_variant,
++  ns_set_liquid_glass_subvariant,
+ #endif
+   NULL,
+   NULL,
+@@ -1259,6 +1263,7 @@ DEFUN ("x-create-frame", Fx_create_frame, Sx_create_frame,
+   Lisp_Object display;
+   struct ns_display_info *dpyinfo = NULL;
+   Lisp_Object parent, parent_frame;
++  Lisp_Object default_alpha_background = Qnil;
+   struct kboard *kb;
+   static int desc_ctr = 1;
+   NSWindow *main_window = [NSApp mainWindow];
+@@ -1480,8 +1485,17 @@ DEFUN ("x-create-frame", Fx_create_frame, Sx_create_frame,
+ 
+   gui_default_parameter (f, parms, Qns_background_blur, Qnil,
+                          NULL, NULL, RES_TYPE_NUMBER);
+-  gui_default_parameter (f, parms, Qns_alpha_elements, Qnil,
++  gui_default_parameter (f, parms, Qns_alpha_elements,
++                         list3 (Qns_alpha_default, Qns_alpha_fringe,
++                                Qns_alpha_glyphs),
+                          NULL, NULL, RES_TYPE_SYMBOL);
++  gui_default_parameter (f, parms, Qns_liquid_glass,
++                         NSClassFromString (@"NSGlassEffectView") ? Qt : Qnil,
++                         NULL, NULL, RES_TYPE_BOOLEAN);
++  gui_default_parameter (f, parms, Qns_liquid_glass_variant, Qnil,
++                         NULL, NULL, RES_TYPE_NUMBER);
++  gui_default_parameter (f, parms, Qns_liquid_glass_subvariant, Qnil,
++                         NULL, NULL, RES_TYPE_STRING);
+ #endif
+ 
+   parent_frame = gui_display_get_arg (dpyinfo, parms, Qparent_frame, NULL, NULL,
+@@ -1496,6 +1510,9 @@ DEFUN ("x-create-frame", Fx_create_frame, Sx_create_frame,
+ 
+   fset_parent_frame (f, parent_frame);
+   store_frame_param (f, Qparent_frame, parent_frame);
++  if (FRAME_PARENT_FRAME (f))
++    default_alpha_background =
++      make_float (FRAME_PARENT_FRAME (f)->alpha_background);
+ 
+   gui_default_parameter (f, parms, Qz_group, Qnil, NULL, NULL, RES_TYPE_SYMBOL);
+   gui_default_parameter (f, parms, Qno_focus_on_map, Qnil,
+@@ -1599,7 +1616,7 @@ DEFUN ("x-create-frame", Fx_create_frame, Sx_create_frame,
+                          RES_TYPE_NUMBER);
+   gui_default_parameter (f, parms, Qalpha, Qnil,
+                          "alpha", "Alpha", RES_TYPE_NUMBER);
+-  gui_default_parameter (f, parms, Qalpha_background, Qnil,
++  gui_default_parameter (f, parms, Qalpha_background, default_alpha_background,
+                          "alphaBackground", "AlphaBackground", RES_TYPE_NUMBER);
+   gui_default_parameter (f, parms, Qborders_respect_alpha_background, Qnil,
+                          "bordersRespectAlphaBackground",
+diff --git a/src/nsterm.h b/src/nsterm.h
+index 33df3fdc516..047c7bb2581 100644
+--- a/src/nsterm.h
++++ b/src/nsterm.h
+@@ -427,6 +427,7 @@ #define NSTRACE_UNSILENCE()
+   enum ns_return_frame_mode dnd_mode;
+   BOOL dnd_allow_same_frame;
+   BOOL dnd_move_tooltip_with_frame;
++  NSView *window_glass_view;
+ }
+ 
+ #ifdef NS_IMPL_GNUSTEP
+@@ -442,6 +443,10 @@ #define NSTRACE_UNSILENCE()
+ - (NSInteger) borderWidth;
+ - (BOOL) restackWindow: (NSWindow *) win above: (BOOL) above;
+ - (void) setAppearance;
++- (void) setLiquidGlassEnabled: (BOOL) enabled;
++- (void) updateLiquidGlassVariant: (Lisp_Object) variant
++                      subvariant: (Lisp_Object) subvariant;
++- (BOOL) hasGlassView;
+ - (void) setLastDragEvent: (NSEvent *) event;
+ - (NSDragOperation) beginDrag: (NSDragOperation) op
+ 		forPasteboard: (NSPasteboard *) pasteboard
+@@ -1247,6 +1252,12 @@ #define NSAPP_DATA2_RUNFILEDIALOG 11
+                                          Lisp_Object old_value);
+ extern void ns_set_background_blur (struct frame *f, Lisp_Object new_value,
+                                     Lisp_Object old_value);
++extern void ns_set_liquid_glass (struct frame *f, Lisp_Object new_value,
++                                 Lisp_Object old_value);
++extern void ns_set_liquid_glass_variant (struct frame *f, Lisp_Object new_value,
++                                         Lisp_Object old_value);
++extern void ns_set_liquid_glass_subvariant (struct frame *f, Lisp_Object new_value,
++                                            Lisp_Object old_value);
+ extern void ns_update_background_blur (struct frame *f);
+ extern bool ns_alpha_element_enabled (struct frame *f, Lisp_Object element);
+ extern double ns_alpha_for_pixel (struct frame *f, Lisp_Object element,
+diff --git a/src/nsterm.m b/src/nsterm.m
+index 9a3522a5cb9..c68c36049f8 100644
+--- a/src/nsterm.m
++++ b/src/nsterm.m
+@@ -2328,6 +2328,116 @@ ns_set_background_blur (struct frame *f, Lisp_Object new_value,
+   FRAME_NS_BACKGROUND_BLUR (f) = blur;
+   /* window may not be ready yet */
+ }
++
++void
++ns_set_liquid_glass (struct frame *f, Lisp_Object new_value,
++                     Lisp_Object old_value)
++{
++  if (EQ (new_value, Qunbound))
++    new_value = Qnil;
++  if (!NILP (new_value) && !EQ (new_value, Qt))
++    {
++      store_frame_param (f, Qns_liquid_glass, old_value);
++      wrong_type_argument (Qbooleanp, new_value);
++    }
++  if (!NILP (new_value) && !NSClassFromString (@"NSGlassEffectView"))
++    {
++      store_frame_param (f, Qns_liquid_glass, old_value);
++      error ("`ns-liquid-glass' requires macOS 26 or later");
++    }
++
++  EmacsWindow *window = (EmacsWindow *) [FRAME_NS_VIEW (f) window];
++  if (window != nil)
++    {
++      @try
++        {
++          [window setLiquidGlassEnabled:!NILP (new_value)];
++        }
++      @catch (NSException *exception)
++        {
++          store_frame_param (f, Qns_liquid_glass, old_value);
++          error ("Unable to configure Liquid Glass: %s",
++                 [[exception reason] UTF8String]);
++        }
++      SET_FRAME_GARBAGED (f);
++    }
++  store_frame_param (f, Qns_liquid_glass, new_value);
++}
++
++static void
++ns_set_liquid_glass_recipe (struct frame *f, Lisp_Object parameter,
++                            Lisp_Object new_value, Lisp_Object old_value)
++{
++  if (EQ (new_value, Qunbound))
++    new_value = Qnil;
++  if (EQ (parameter, Qns_liquid_glass_variant))
++    {
++      if (!NILP (new_value)
++          && (!FIXNUMP (new_value) || XFIXNUM (new_value) < 0))
++        {
++          store_frame_param (f, parameter, old_value);
++          error ("`ns-liquid-glass-variant' must be nil or a nonnegative integer");
++        }
++    }
++  else if (!NILP (new_value) && !STRINGP (new_value))
++    {
++      store_frame_param (f, parameter, old_value);
++      wrong_type_argument (Qstringp, new_value);
++    }
++
++  EmacsWindow *window = (EmacsWindow *) [FRAME_NS_VIEW (f) window];
++  if (window != nil && [window hasGlassView])
++    {
++      Lisp_Object variant = EQ (parameter, Qns_liquid_glass_variant)
++        ? new_value : get_frame_param (f, Qns_liquid_glass_variant);
++      Lisp_Object subvariant = EQ (parameter, Qns_liquid_glass_subvariant)
++        ? new_value : get_frame_param (f, Qns_liquid_glass_subvariant);
++      @try
++        {
++          [window updateLiquidGlassVariant:variant subvariant:subvariant];
++        }
++      @catch (NSException *exception)
++        {
++          Lisp_Object old_variant = EQ (parameter, Qns_liquid_glass_variant)
++            ? old_value : variant;
++          Lisp_Object old_subvariant = EQ (parameter, Qns_liquid_glass_subvariant)
++            ? old_value : subvariant;
++          @try
++            {
++              [window updateLiquidGlassVariant:old_variant
++                                    subvariant:old_subvariant];
++            }
++          @catch (NSException *restore_exception)
++            {
++              store_frame_param (f, parameter, old_value);
++              error ("Liquid Glass recipe failed: %s; rollback failed: %s",
++                     [[exception reason] UTF8String],
++                     [[restore_exception reason] UTF8String]);
++            }
++          store_frame_param (f, parameter, old_value);
++          error ("Unable to configure Liquid Glass recipe: %s",
++                 [[exception reason] UTF8String]);
++        }
++      SET_FRAME_GARBAGED (f);
++    }
++  store_frame_param (f, parameter, new_value);
++}
++
++void
++ns_set_liquid_glass_variant (struct frame *f, Lisp_Object new_value,
++                             Lisp_Object old_value)
++{
++  ns_set_liquid_glass_recipe (f, Qns_liquid_glass_variant,
++                              new_value, old_value);
++}
++
++void
++ns_set_liquid_glass_subvariant (struct frame *f, Lisp_Object new_value,
++                                Lisp_Object old_value)
++{
++  ns_set_liquid_glass_recipe (f, Qns_liquid_glass_subvariant,
++                              new_value, old_value);
++}
+ #endif /* NS_IMPL_COCOA */
+ 
+ static NSColor *ns_alpha_color_for_pixel (struct frame *f, Lisp_Object element,
+@@ -9381,7 +9491,9 @@ - (void)toggleFullScreen: (id)sender
+   BOOL onFirstScreen;
+   struct frame *f;
+   NSRect r;
++#ifndef NS_IMPL_COCOA
+   NSColor *col;
++#endif
+ 
+   NSTRACE ("[EmacsView toggleFullScreen:]");
+ 
+@@ -9404,8 +9516,10 @@ - (void)toggleFullScreen: (id)sender
+   w = (EmacsWindow *)[self window];
+   onFirstScreen = [[w screen] isEqual:[[NSScreen screens] objectAtIndex:0]];
+   f = emacsframe;
++#ifndef NS_IMPL_COCOA
+   col = [NSColor colorWithUnsignedLong:NS_FACE_BACKGROUND
+ 				 (FACE_FROM_ID (f, DEFAULT_FACE_ID))];
++#endif
+ 
+   if (fs_state != FULLSCREEN_BOTH)
+     {
+@@ -9465,11 +9579,21 @@ - (void)toggleFullScreen: (id)sender
+ #endif
+         }
+ 
++#ifdef NS_IMPL_COCOA
++      /* The returning window must own the glass in the transferred view.  */
++      [fw setLiquidGlassEnabled:NO];
++      [w setLiquidGlassEnabled:NO];
++#endif
+       [w setContentView:[fw contentView]];
++#ifdef NS_IMPL_COCOA
++      [w setLiquidGlassEnabled:
++              EQ (get_frame_param (f, Qns_liquid_glass), Qt)];
++#else
+       [w setBackgroundColor: [col colorWithAlphaComponent:
+                                     f->alpha_background]];
+       if (f->alpha_background != (EmacsCGFloat) 1.0)
+         [w setOpaque: NO];
++#endif
+ 
+       f->border_width = [w borderWidth];
+ 
+@@ -10117,12 +10241,15 @@ - (instancetype) initWithEmacsFrame: (struct frame *) f
+ {
+   NSWindowStyleMask styleMask;
+   int width, height;
++  BOOL undecorated = FRAME_UNDECORATED (f);
++  BOOL undecorated_round = FRAME_UNDECORATED_ROUND (f);
++  BOOL use_full_size_content = !f->tooltip && (!undecorated || undecorated_round);
+ 
+   NSTRACE ("[EmacsWindow initWithEmacsFrame:fullscreen:screen:]");
+ 
+   if (fullscreen)
+     styleMask = NSWindowStyleMaskBorderless;
+-  else if (FRAME_UNDECORATED (f))
++  else if (undecorated)
+     {
+       styleMask = NSWindowStyleMaskBorderless;
+ #ifdef NS_IMPL_COCOA
+@@ -10137,10 +10264,8 @@ - (instancetype) initWithEmacsFrame: (struct frame *) f
+ 		 | NSWindowStyleMaskMiniaturizable
+ 		 | NSWindowStyleMaskClosable);
+ 
+-  if (FRAME_UNDECORATED_ROUND (f))
+-    {
+-      styleMask |= NSFullSizeContentViewWindowMask;
+-    }
++  if (use_full_size_content)
++    styleMask |= NSFullSizeContentViewWindowMask;
+ 
+   last_drag_event = nil;
+ 
+@@ -10160,7 +10285,25 @@ - (instancetype) initWithEmacsFrame: (struct frame *) f
+       EmacsView *view = FRAME_NS_VIEW (f);
+ 
+       [self setDelegate:view];
+-      [[self contentView] addSubview:view];
++
++      NSView *boundingView = [[NSView alloc] initWithFrame:NSMakeRect (0, 0, 0, 0)];
++      [[self contentView] addSubview:boundingView];
++
++      NSLayoutGuide *layout = self.contentLayoutGuide;
++
++      boundingView.translatesAutoresizingMaskIntoConstraints = NO;
++      [boundingView.bottomAnchor constraintEqualToAnchor:layout.bottomAnchor].active = YES;
++      [boundingView.leftAnchor constraintEqualToAnchor:layout.leftAnchor].active = YES;
++      [boundingView.rightAnchor constraintEqualToAnchor:layout.rightAnchor].active = YES;
++
++      if (undecorated_round || undecorated)
++        [boundingView.topAnchor constraintEqualToAnchor:self.contentView.topAnchor].active = YES;
++      else
++        [boundingView.topAnchor constraintEqualToAnchor:layout.topAnchor].active = YES;
++
++      [boundingView addSubview:view];
++      [boundingView release];
++
+       [self makeFirstResponder:view];
+ 
+ #if !defined (NS_IMPL_COCOA) || MAC_OS_X_VERSION_MIN_REQUIRED <= 1090
+@@ -10183,7 +10326,7 @@ - (instancetype) initWithEmacsFrame: (struct frame *) f
+ 
+ #if defined (NS_IMPL_COCOA) && MAC_OS_X_VERSION_MAX_ALLOWED >= 101000
+       if ([self respondsToSelector:@selector(titlebarAppearsTransparent)])
+-        [self setTitlebarAppearsTransparent:FRAME_NS_TRANSPARENT_TITLEBAR (f)];
++        [self setTitlebarAppearsTransparent:YES];
+ #endif
+ 
+       [self setParentChildRelationships];
+@@ -10211,10 +10354,11 @@ - (instancetype) initWithEmacsFrame: (struct frame *) f
+                      (FACE_FROM_ID (f, DEFAULT_FACE_ID))];
+       [self setBackgroundColor:
+               [col colorWithAlphaComponent:f->alpha_background]];
+-      if (f->alpha_background != (EmacsCGFloat) 1.0)
++      if (window_glass_view != nil || f->alpha_background != (EmacsCGFloat) 1.0)
+         [self setOpaque:NO];
+ #ifdef NS_IMPL_COCOA
+       ns_update_background_blur (f);
++      ns_set_liquid_glass (f, get_frame_param (f, Qns_liquid_glass), Qnil);
+ #endif
+ 
+       /* toolbar support */
+@@ -10242,6 +10386,88 @@ - (instancetype) initWithEmacsFrame: (struct frame *) f
+ }
+ 
+ 
++- (void) updateLiquidGlassVariant: (Lisp_Object)variant
++                      subvariant: (Lisp_Object)subvariant
++{
++  if (window_glass_view == nil)
++    return;
++
++  if (NILP (variant) || EQ (variant, Qunbound))
++    [window_glass_view setValue:@1 forKey:@"style"];
++  else
++    {
++      if (![window_glass_view respondsToSelector:NSSelectorFromString (@"set_variant:")])
++        [NSException raise:NSInvalidArgumentException
++                    format:@"This macOS does not support private Liquid Glass variants"];
++      [window_glass_view setValue:[NSNumber numberWithLongLong:XFIXNUM (variant)]
++                          forKey:@"_variant"];
++    }
++
++  if ([window_glass_view respondsToSelector:NSSelectorFromString (@"set_subvariant:")])
++    [window_glass_view setValue:(NILP (subvariant) || EQ (subvariant, Qunbound)
++                                ? nil : [NSString stringWithLispString:subvariant])
++                          forKey:@"_subvariant"];
++  else if (!NILP (subvariant) && !EQ (subvariant, Qunbound))
++    [NSException raise:NSInvalidArgumentException
++                format:@"This macOS does not support private Liquid Glass subvariants"];
++}
++
++
++- (void) setLiquidGlassEnabled: (BOOL)enabled
++{
++  if (enabled && window_glass_view == nil)
++    {
++      Class glass_class = NSClassFromString (@"NSGlassEffectView");
++      if (glass_class == Nil)
++        [NSException raise:NSInvalidArgumentException
++                    format:@"Liquid Glass requires macOS 26 or later"];
++
++      NSView *glass = [[glass_class alloc] initWithFrame:[[self contentView] bounds]];
++      [glass setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
++      @try
++        {
++          /* KVC supports older SDKs; let the window clip the glass corners.  */
++          [glass setValue:@1 forKey:@"style"];
++          [glass setValue:@0 forKey:@"cornerRadius"];
++          window_glass_view = glass;
++          struct frame *f = ((EmacsView *)[self delegate])->emacsframe;
++          [self updateLiquidGlassVariant:
++                  get_frame_param (f, Qns_liquid_glass_variant)
++                            subvariant:
++                  get_frame_param (f, Qns_liquid_glass_subvariant)];
++          [[self contentView] addSubview:glass
++                            positioned:NSWindowBelow
++                            relativeTo:[[[self contentView] subviews] firstObject]];
++        }
++      @catch (NSException *exception)
++        {
++          [glass removeFromSuperview];
++          [glass release];
++          window_glass_view = nil;
++          @throw;
++        }
++    }
++  else if (!enabled && window_glass_view != nil)
++    {
++      [window_glass_view removeFromSuperview];
++      [window_glass_view release];
++      window_glass_view = nil;
++    }
++
++  struct frame *f = ((EmacsView *)[self delegate])->emacsframe;
++  if (f->output_data.ns->background_color != nil)
++    [self setBackgroundColor:[f->output_data.ns->background_color
++                               colorWithAlphaComponent:f->alpha_background]];
++  [self setOpaque: window_glass_view == nil && f->alpha_background == 1.0];
++}
++
++
++- (BOOL) hasGlassView
++{
++  return window_glass_view != nil;
++}
++
++
+ - (void)createToolbar: (struct frame *)f
+ {
+   if (FRAME_UNDECORATED (f) || FRAME_UNDECORATED_ROUND (f)
+@@ -10280,6 +10506,9 @@ - (void)dealloc
+ {
+   NSTRACE ("[EmacsWindow dealloc]");
+ 
++  [window_glass_view release];
++  window_glass_view = nil;
++
+   /* We need to release the toolbar ourselves.  */
+   [[self toolbar] release];
+   [self setToolbar: nil];
+@@ -10337,7 +10566,7 @@ - (void)setParentChildRelationships
+      drop-shadows break this effect, so remove them on undecorated
+      child frames.  */
+   if (parentFrame && FRAME_UNDECORATED (ourFrame))
+-    [self setHasShadow:NO];
++    [self setHasShadow:YES];
+   else
+     [self setHasShadow:YES];
+ #endif

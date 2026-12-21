@@ -19,7 +19,6 @@ class EmacsPlusAT32 < EmacsBase
   option "with-debug", "Build with debug symbols and debugger friendly optimizations"
   option "with-xwidgets", "Experimental: build with xwidgets support"
   option "with-compress-install", "Build with compressed install optimization"
-  option "with-frame-transparency", "Use frame-transparency (blur + element-level alpha) instead of alpha-background + glass"
 
   #
   # Dependencies
@@ -90,13 +89,9 @@ class EmacsPlusAT32 < EmacsBase
 
   local_patch "system-appearance", sha: "53283503db5ed2887e9d733baaaf80f2c810e668e782e988bda5855a0b1ebeb4"
   local_patch "round-undecorated-frame", sha: "6daed6c192f4fe32c104ff754a7fd461a75094ca95fb377e7bd09450af67fc0e"
-  if build.with? "frame-transparency"
-    local_patch "frame-transparency", sha: "37befafebbbb058a1e4b61be6bd4018ab266fd00e47b656e4833075934178f75"
-  else
-    local_patch "alpha-background", sha: "f47e5bb264a0597f53517e1b83b10a67d49e48c5e23c63af5f5c46768962e87c"
-    local_patch "glass", sha: "1116513b2b5cc644a4e711690b0443ea5100d29d965a2654e66fa469fd0af66e"
-  end
-  local_patch "xwidget-transparency", sha: "8606c7002f4608db66c85cbabfc3e64fa44eb33f5bfeec577e0fb8c7c6127189"
+  local_patch "frame-transparency", sha: "56ac89500a287045c09f18f7350c6e89294c8e9e4f87d08e9ee9f0c335a0e231"
+  local_patch "frame-transparency-extras", sha: "9a901a5af58437d0f94e27b1a7cc4423fe8af8fee95a1c3204d9f59fe86a4cb5"
+  local_patch "xwidget-transparency", sha: "0410ba94d1ba974fcf27da956813265ca38dd2aa1cacc1610b027ab1fcb54356"
   local_patch "xwidget-proxy", sha: "4a4215353813907b24e2dd62a9b5f080b4db1a934c677eac5d96da9a82104335"
   local_patch "xwidget-use-after-free", sha: "5783b090b91e11d0a814d05147afff01dc56f91abb8e679cff29fccb0751d513"
   local_patch "xwidget-event-wakeup", sha: "33d7e94e82772c1d76baee3eb18d18ab7a13f952ec86ea9e4119393b13b2ecf7"

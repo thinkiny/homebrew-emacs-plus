@@ -1,8 +1,8 @@
 diff --git a/src/nsterm.h b/src/nsterm.h
-index 200dc6c..de30fa4 100644
+index 047c7bb2581..c6fd09db7b7 100644
 --- a/src/nsterm.h
 +++ b/src/nsterm.h
-@@ -1264,6 +1264,11 @@ #define NSAPP_DATA2_RUNFILEDIALOG 11
+@@ -1277,6 +1277,11 @@ #define NSAPP_DATA2_RUNFILEDIALOG 11
  extern void ns_finish_events (void);
  
  extern double ns_frame_scale_factor (struct frame *);
@@ -15,10 +15,10 @@ index 200dc6c..de30fa4 100644
  extern frame_parm_handler ns_frame_parm_handlers[];
  
 diff --git a/src/nsterm.m b/src/nsterm.m
-index 47c3197..183b075 100644
+index c68c36049f8..9b9214655e2 100644
 --- a/src/nsterm.m
 +++ b/src/nsterm.m
-@@ -5181,6 +5181,52 @@ ns_send_appdefined (int value)
+@@ -5462,6 +5462,52 @@ ns_send_appdefined (int value)
      }
  }
  
@@ -55,8 +55,8 @@ index 47c3197..183b075 100644
 +    return;
 +
 +  ns_focus (f, &rect, 1);
-+  [[[NSColor colorWithUnsignedLong:NS_FACE_BACKGROUND (face)]
-+    colorWithAlphaComponent:f->alpha_background] set];
++  [ns_alpha_color_for_pixel (f, Qns_alpha_default, NS_FACE_BACKGROUND (face))
++    set];
 +  /* Replace stale backing pixels rather than blending over them.  */
 +  NSRectFillUsingOperation (rect, NSCompositingOperationCopy);
 +  ns_unfocus (f);
@@ -72,7 +72,7 @@ index 47c3197..183b075 100644
  static void
  check_native_fs (void)
 diff --git a/src/nsxwidget.m b/src/nsxwidget.m
-index dd9ec28..5a2bf6a 100644
+index dd9ec289249..5a2bf6a613c 100644
 --- a/src/nsxwidget.m
 +++ b/src/nsxwidget.m
 @@ -29,6 +29,12 @@ Copyright (C) 2019-2026 Free Software Foundation, Inc.
@@ -330,7 +330,7 @@ index dd9ec28..5a2bf6a 100644
 +    }
  }
 diff --git a/src/xwidget.c b/src/xwidget.c
-index 69d5891..cd5aa6a 100644
+index 69d589101b1..cd5aa6ae306 100644
 --- a/src/xwidget.c
 +++ b/src/xwidget.c
 @@ -730,8 +730,8 @@ xwidget_from_id (uint32_t id)

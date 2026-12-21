@@ -8,12 +8,52 @@
 
 - alpha-background support, from [[https://github.com/bbenchen/homebrew-emacs-plus][bbenchen/homebrew-emacs-plus]]
 - translucent (blurred) frame background
-- Liquid Glass background, in emacs-plus@31. Who needs legibility anyway?
+- Liquid Glass background, in emacs-plus@31 and emacs-plus@32. Who needs legibility anyway?
 - a nicer child frame with rounded corners and shadow
 - preserving traffic light while hide title bar (=--with-no-titlebar=)
 - a new Emacs icon (=--with-unknown-big-sur-circle-icon=) that I randomly found years ago from unknown source (likely on [[https://macosicons.com/][macOSicons]]), shown on the right. Please reach out if you know who made this icon.
 
 Please refer to upstream repo for more information.
+
+** Emacs 32 window effects
+
+The Emacs 32 formula always applies the upstream frame-transparency patch plus this tap's local window-effects patch. On macOS 26 or later, native Liquid Glass is enabled by default for new Cocoa frames; on older macOS versions, transparency and CGS blur still work without native glass. Use =alpha-background= below 100 to see through the frame. The upstream =ns-alpha-elements= and =ns-background-blur= frame parameters remain independent of the glass effect.
+
+For new frames, =ns-alpha-elements= defaults to =(ns-alpha-default ns-alpha-fringe ns-alpha-glyphs)=: default-color backgrounds, fringes, and glyph backgrounds respect =alpha-background=. You can choose which elements are transparent per frame; =ns-alpha-all= enables every supported element, while =nil= disables element-level transparency (so default-color fills can look opaque despite =alpha-background=). These are alternative examples:
+
+#+begin_src emacs-lisp
+;; Use the default selection on the current frame.
+(set-frame-parameter nil 'ns-alpha-elements
+                     '(ns-alpha-default ns-alpha-fringe ns-alpha-glyphs))
+;; Make every supported element transparent on future frames.
+(add-to-list 'default-frame-alist '(ns-alpha-elements . ns-alpha-all))
+;; Disable element-level transparency on the current frame.
+(set-frame-parameter nil 'ns-alpha-elements nil)
+#+end_src
+
+The xwidget underlay follows the same =ns-alpha-default= rule. A web page with a transparent CSS background can reveal the frame's Liquid Glass or blur through the xwidget when =alpha-background= is below 100; an opaque page background still covers those frame effects. Neither effect is applied inside the web page itself.
+
+Images remain opaque by default. To let an image match the opacity of adjacent glyph backgrounds (for example, a mode-line separator), use =(create-image svg 'svg t :ns-alpha-background t)=. This only takes effect when =alpha-background= is below 100 and =ns-alpha-elements= includes =ns-alpha-glyphs= (or =ns-alpha-all=). Use =(featurep 'ns-alpha-images)= to check whether the image property is supported. Image areas painted in the frame background color, including transparent SVG areas filled with that color, may still appear slightly more opaque because the window and image both paint the color.
+
+To turn off Liquid Glass on the current frame without disabling transparency or CGS blur, evaluate =(set-frame-parameter nil 'ns-liquid-glass nil)=. To enable it again, evaluate =(set-frame-parameter nil 'ns-liquid-glass t)=. For subsequent frames, set =(ns-liquid-glass . nil)= in =default-frame-alist=. Enabling glass explicitly on macOS before version 26 reports an error; the default on those systems is off.
+
+*** Private Liquid Glass recipes
+
+The optional =ns-liquid-glass-variant= and =ns-liquid-glass-subvariant= frame parameters accept a nonnegative integer and a string, respectively; =nil= resets either one to its default. These use undocumented macOS recipe selectors, so a number or name may change, fail, or look identical on another release. To inspect the variant case order and the separate subvariant-name table on *your* Mac, run this read-only command from this repository:
+
+#+begin_src sh
+./scripts/list-ns-liquid-glass-recipes.sh
+#+end_src
+
+The command reports observed private names, not a guaranteed enum of supported combinations. On macOS 26.7.3, index =6= was =avplayer= and ="camera"= appeared in the subvariant-name table; that does not prove that pairing has a distinct effect. Set the current frame directly, or use =M-x customize-option RET ns-liquid-glass-variant RET= and =M-x customize-option RET ns-liquid-glass-subvariant RET= for the selected frame and future frames:
+
+#+begin_src emacs-lisp
+(set-frame-parameter nil 'ns-liquid-glass-variant 6)
+(set-frame-parameter nil 'ns-liquid-glass-subvariant "camera")
+;; Restore the public Clear style and remove the private subvariant.
+(set-frame-parameter nil 'ns-liquid-glass-variant nil)
+(set-frame-parameter nil 'ns-liquid-glass-subvariant nil)
+#+end_src
 
 ** Screen Shots
 
